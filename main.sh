@@ -49,14 +49,14 @@ update_inputs() {
 
 	for flake_path in "${flakes[@]}"; do
 		echo "Updating flake $flake_path ..."
-		# echo "lastModified $lastModified"
-		# echo "narHash $narHash"
+		$debug && echo "lastModified $lastModified"
+		$debug && echo "narHash $narHash"
 		local inputs_json=$(nix eval --json --impure --expr "(import $flake_path).inputs")
 		local input_name=$(echo "$inputs_json" | jq -r --arg url "$input_url" 'to_entries[] | { key, url: .value.url | ascii_downcase } | select(.url == $url) | .key')
-		# echo "Found input name $input_name"
+		$debug && echo "Found input name $input_name"
 
 		local lock_path="${flake_path%/flake.nix}/flake.lock"
-		# echo "Lock path $lock_path ..."
+		$debug && echo "Lock path $lock_path ..."
 
 		jq \
 			--arg input_name "$input_name" \
@@ -92,6 +92,11 @@ projects.
 ${FIND_HELP_MSG}
 ${UPDATE_HELP_MSG}
 "
+
+debug=false
+if [[ -v DEBUG ]]; then
+	debug=true
+fi
 
 case $1 in
 	find)

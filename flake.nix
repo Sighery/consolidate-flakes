@@ -4,20 +4,41 @@
   };
 
   outputs = { self, nixpkgs }: let
-    forAllSystems = function:
-      nixpkgs.lib.genAttrs nixpkgs.lib.systems.flakeExposed (
-        system: function nixpkgs.legacyPackages.${system}
-      );
+    forEachSystem = nixpkgs.lib.genAttrs nixpkgs.lib.systems.flakeExposed;
   in {
-    devShells = forAllSystems (pkgs: {
-      default = pkgs.mkShell {
-        packages = with pkgs; [
+    devShells = forEachSystem (system: {
+      default = nixpkgs.legacyPackages.${system}.mkShell {
+        packages = with nixpkgs.legacyPackages.${system}; [
           bash
           coreutils
-          python3Minimal
-          jq
           curl
+          findutils
+          nix
+          jq
         ];
+      };
+
+      docs = nixpkgs.legacyPackages.${system}.mkShell {
+        packages = with nixpkgs.legacyPackages.${system}; [
+          bash
+          coreutils
+          sed
+        ];
+      };
+    });
+
+    packages = forEachSystem (system: {
+      default = nixpkgs.legacyPackages.${system}.callPackage ./package.nix { };
+    });
+
+    apps = forEachSystem (system: {
+      default = {
+        type = "app";
+        program = nixpkgs.lib.getExe self.outputs.packages.${system}.default;
+
+        meta = {
+          description = self.outputs.packages.${system}.default.meta.description;
+        };
       };
     });
   };

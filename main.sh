@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -Eeuo pipefail
 
 compute_narhash() {
 	local rev="$1"
@@ -20,14 +21,20 @@ find_flakes() {
 	# Lowercase: https://www-zeuthen.desy.de/unix/unixguide/infohtml/bashref.html#SEC31
 	input_url="${input_url,,}"
 
+	local found=$(find "$start_path" -type f -name 'flake.nix' 2>/dev/null) || return 1
+
 	local -a found_paths
-	readarray -t found_paths < <(find "$start_path" 2>/dev/null -type f -name 'flake.nix')
+	readarray -t found_paths <<< "$found"
+
+	local path full_path inputs
 
 	for path in "${found_paths[@]}"; do
-		local full_path=$(realpath "$path")
-		local inputs=$(nix eval --json --impure --expr "(import \"${full_path}\").inputs or {}")
+		full_path=$(realpath "$path")
+		inputs=$(nix eval --json --impure --expr "(import \"${full_path}\").inputs or {}")
 
-		if $(echo "$inputs" | jq --arg url "$input_url" --exit-status --raw-output '(.[].url | ascii_downcase) == $url')
+		if jq --arg url "$input_url" --exit-status \
+			'(.[].url | ascii_downcase) == $url' \
+			<<< "$inputs" > /dev/null
 		then
 			echo "$full_path"
 		fi
@@ -98,9 +105,10 @@ if [[ -v DEBUG ]]; then
 	debug=true
 fi
 
-case $1 in
+case "${1:-}" in
 	find)
-		find_flakes $2 $3
+		shift
+		find_flakes "$@"
 		;;
 	update)
 		if [[ $# -lt 2 ]]; then
@@ -110,7 +118,8 @@ case $1 in
 		fi
 		declare -a flakes
 		readarray -t flakes
-		update_inputs $2 $3
+		shift
+		update_inputs "$@"
 		;;
 	-h)
 		echo "${HELP_MSG}"

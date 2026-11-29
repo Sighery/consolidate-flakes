@@ -14,15 +14,103 @@ compute_narhash() {
 	return 0
 }
 
-find_nixpkgs() {
+find_flakes() {
 	local start_path="${1:-.}"
-	local input_name="${2:-nixpkgs}"
+	local input_url="${2:-github:nixos/nixpkgs/nixos-unstable}"
+	# Lowercase: https://www-zeuthen.desy.de/unix/unixguide/infohtml/bashref.html#SEC31
+	input_url="${input_url,,}"
 
-	# local found_paths
-	# readarray -t found_paths < <(find "$start_path" 2>/dev/null -type f -name 'flake.lock')
+	local -a found_paths
+	readarray -t found_paths < <(find "$start_path" 2>/dev/null -type f -name 'flake.nix')
 
-	# echo "$found_paths"
-	# printf '%s\n' "${found_paths[@]}"
+	for path in "${found_paths[@]}"; do
+		local full_path=$(realpath "$path")
+		local inputs=$(nix eval --json --impure --expr "(import \"${full_path}\").inputs or {}")
 
-	grep -nrw --include flake.lock "$input_name" "$start_path"
+		if $(echo "$inputs" | jq --arg url "$input_url" --exit-status --raw-output '(.[].url | ascii_downcase) == $url')
+		then
+			echo "$full_path"
+		fi
+	done
+
+	return 0
 }
+
+update_inputs() {
+	local commit_hash="$1"
+	local input_url="${2:-github:nixos/nixpkgs/nixos-unstable}"
+	input_url="${input_url,,}"
+
+	local new_url="${input_url%/*}/$commit_hash"
+	local commit_info=$(nix flake metadata --json "$new_url")
+
+	local lastModified=$(echo "$commit_info" | jq --raw-output '.locked.lastModified')
+	local narHash=$(echo "$commit_info" | jq --raw-output '.locked.narHash')
+
+	for flake_path in "${flakes[@]}"; do
+		echo "Updating flake $flake_path ..."
+		# echo "lastModified $lastModified"
+		# echo "narHash $narHash"
+		local inputs_json=$(nix eval --json --impure --expr "(import $flake_path).inputs")
+		local input_name=$(echo "$inputs_json" | jq -r --arg url "$input_url" 'to_entries[] | { key, url: .value.url | ascii_downcase } | select(.url == $url) | .key')
+		# echo "Found input name $input_name"
+
+		local lock_path="${flake_path%/flake.nix}/flake.lock"
+		# echo "Lock path $lock_path ..."
+
+		jq \
+			--arg input_name "$input_name" \
+			--argjson lastModified "$lastModified" \
+			--arg narHash "$narHash" \
+			--arg rev "$commit_hash" \
+			'.nodes[$input_name].locked.rev = $rev | .nodes[$input_name].locked.lastModified = $lastModified | .nodes[$input_name].locked.narHash = $narHash' \
+			"$lock_path" > "$lock_path.tmp" \
+		&& mv "$lock_path.tmp" "$lock_path"
+	done
+}
+
+
+HELP_MSG="
+A small program to consolidate the nixpkgs input in different flake-based
+projects.
+
+find [start_path] [input_url]
+	List all flakes that match a given input URL, recursively matched from start_path
+
+	If no start_path is given, it will default to .
+	If no input_url is given, it will default to github:nixos/nixpkgs/nixos-unstable
+
+echo list_of_flake_paths | update <commit> [input_url]
+	For each given flake path, it will update its corresponding flake.lock,
+	the specific input, to the given commit
+
+	If no input_url is given, it will default to github:nixos/nixpkgs/nixos-unstable
+"
+
+case $1 in
+	find)
+		find_flakes $2 $3
+		;;
+	update)
+		declare -a flakes
+		readarray -t flakes
+		update_inputs $2 $3
+		;;
+	-h)
+		echo "${HELP_MSG}"
+		exit 0
+		;;
+	--help)
+		echo "${HELP_MSG}"
+		exit 0
+		;;
+	help)
+		echo "${HELP_MSG}"
+		exit 0
+		;;
+	*)
+		echo "$1 not supported"
+		echo "${HELP_MSG}"
+		exit 1
+		;;
+esac

@@ -69,17 +69,15 @@ update_inputs() {
 	done
 }
 
-
-HELP_MSG="
-A small program to consolidate the nixpkgs input in different flake-based
-projects.
-
+FIND_HELP_MSG="
 find [start_path] [input_url]
 	List all flakes that match a given input URL, recursively matched from start_path
 
 	If no start_path is given, it will default to .
 	If no input_url is given, it will default to github:nixos/nixpkgs/nixos-unstable
+"
 
+UPDATE_HELP_MSG="
 echo list_of_flake_paths | update <commit> [input_url]
 	For each given flake path, it will update its corresponding flake.lock,
 	the specific input, to the given commit
@@ -87,11 +85,24 @@ echo list_of_flake_paths | update <commit> [input_url]
 	If no input_url is given, it will default to github:nixos/nixpkgs/nixos-unstable
 "
 
+HELP_MSG="
+A small program to consolidate the nixpkgs input in different flake-based
+projects.
+
+${FIND_HELP_MSG}
+${UPDATE_HELP_MSG}
+"
+
 case $1 in
 	find)
 		find_flakes $2 $3
 		;;
 	update)
+		if [[ $# -lt 2 ]]; then
+			echo "Invalid update usage:"
+			echo "${UPDATE_HELP_MSG}"
+			exit 1
+		fi
 		declare -a flakes
 		readarray -t flakes
 		update_inputs $2 $3

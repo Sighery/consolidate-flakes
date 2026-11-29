@@ -22,7 +22,8 @@
         packages = with nixpkgs.legacyPackages.${system}; [
           bash
           coreutils
-          sed
+          gawk
+          gnused
         ];
       };
     });
